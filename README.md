@@ -1,57 +1,38 @@
 # kpm-bdg
 
-Nambu/BdG extension of the KPM tight-binding core: a square-lattice
-Bogoliubov–de Gennes Hamiltonian with imposed pairing (s-wave and
-bond-sign d-wave), quasiparticle DOS by the Kernel Polynomial Method,
-validated against exact diagonalization on small clusters and against
-analytic clean-BCS limits (gap-edge singularities at E = ±Δ for s-wave,
-the linear nodal DOS for d-wave).
+A superconductor's quasiparticle density of states reveals whether the spectrum has a full gap or zero-energy nodes. This repository computes that spectrum for a square-lattice Bogoliubov-de Gennes, or BdG, Hamiltonian with imposed s-wave or bond-sign d-wave pairing.
 
-Boundary, stated once: this is mean-field BdG. The pairing field is
-imposed, not derived — the code assumes pairing, it does not explain it.
-No self-consistency loop, no fluctuations, no cuprate mechanism claim.
+The Kernel Polynomial Method, or KPM, estimates the density of states from Chebyshev moments of a sparse matrix. Exact diagonalization on small clusters and analytic clean-system limits provide independent checks. At zero pairing, the calculation must also recover the normal square-lattice spectrum from [kpm-tightbinding](https://github.com/FireHorseAutumn/kpm-tightbinding).
 
-## Relationship to kpm-tightbinding
+**Pairing is assumed, not derived.** There is no self-consistency loop, fluctuation calculation, or claim about the mechanism of cuprate superconductivity.
 
-Extension, not fork. Nothing from
-[kpm-tightbinding](https://github.com/FireHorseAutumn/kpm-tightbinding)
-is copied, vendored, or modified here. The BdG Hamiltonian is a
-Nambu-doubled CSR matrix in the same layout its `kpm::CsrMatrix` uses,
-and the Δ→0 gates read that repo's committed reference CSVs. The R1
-decision (DESIGN.md section 6) is the recorded fallback: a local CSR
-surface, cross-gated against that data — the build-dependency option
-was rejected because that repo's CMake forces CUDA and exports nothing.
+## s-wave: gap-edge reconstruction
+
+The committed s-wave example uses `L=128`, `delta=0.2`, 2,000 moments, and four fixed-seed stochastic vectors. It reproduces the expected particle-hole symmetry and gap-edge structure:
+
+- Peaks occur at `E=+-0.203408`, within one `0.012318` grid bin of `E=+-delta`.
+- Mean DOS asymmetry is `1.11e-2`, inside the `5.70e-2` stochastic-noise envelope.
+- In-gap weight is `1.4370e-2`, below twice the computed Jackson-kernel leakage of `2.8988e-2`.
+- In the zero-pairing limit at `L=14`, the reconstruction matches the normal-lattice reference with L1 distance `0.1798`, against a regression bound of `0.35`.
+
+The peak heights are finite because Jackson damping broadens the integrable singularities. Position and integrated weight are the meaningful checks, not an unbounded peak height. The recorded data are in [`data/dos_swave_L128.csv`](data/dos_swave_L128.csv); `./build/dos_figure` regenerates them.
+
+## d-wave: linear low-energy weight
+
+Bond-sign d-wave pairing changes the expected low-energy DOS from gapped to linear in `|E|`. At `L=512`, 2,000 moments, and 16 random vectors, the fitted exponent is **1.0489**, inside the prewritten interval `[0.9, 1.1]`.
+
+The fitted slope is `0.225`, compared with the analytic lattice estimate `1/(8*pi*t*delta)=0.1989`. The slope is reported as diagnostic information; the exponent is the numerical check. The d-wave run also repeats the symmetry and zero-pairing references. All values and derivations are in [DESIGN.md](DESIGN.md).
 
 ## Build and test
 
+Requires CMake 3.20+, a C++20 compiler, and Eigen3. No CUDA toolkit is needed.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
-cmake -S . -B build && cmake --build build && ctest --test-dir build
-```
 
-Requires CMake ≥ 3.20, a C++20 compiler, and Eigen3. When a
-kpm-tightbinding checkout sits beside this one, the R1 and R3 tests also
-run their cross-repo gates against its committed L=14 reference data;
-standalone, those checks skip and the self-contained gates run.
+CTest has five targets. If a `kpm-tightbinding` checkout is beside this repository, the tests also read its committed `L=14` reference data. Standalone builds skip those cross-repository comparisons and run the self-contained checks.
 
-## Status
-
-Rung R4 done (2026-11-05) — the d-wave option is implemented and gated:
-`bdg_square_lattice` builds the bond-sign pairing (Δ_k =
-2Δ(cos kx − cos ky)), and test_r4 re-runs the R1/R3 gates at the d-wave
-Δ plus the nodal-DOS gate. R4 measured: fitted low-energy exponent
-1.0489 in the pinned window [0.9, 1.1] over [3w, Δ_max/4] (L = 512,
-n_cheb = 2000, R = 16, fixed seed); fitted slope 0.225 vs the analytic
-nodal form 1/(8πtΔ) = 0.1989 (info only); R1 re-run at d-wave Δ = 0.3
-passes at the R1 bounds (PHS 1.4e-14, Tr = 0 exactly); R3 re-run at
-Δ = 0.2 passes (symmetry 9.82e-3 within envelope 5.61e-2; peaks at
-±0.777396 within one bin of the van Hove saddle energy ±E* = ±0.784465;
-Δ→0 L1 = 0.1798 < 0.35). The clean-BCS figure stays
-`data/dos_swave_L128.csv` (L = 128 periodic, s-wave Δ = 0.2,
-n_cheb = 2000, R = 4, fixed seed; `./build/dos_figure` regenerates it).
-R3 measured: DOS symmetric about E = 0,
-mean|ρ(E)−ρ(−E)| = 1.11e-2 within the 4σ noise envelope 5.70e-2;
-gap-edge peaks at E = ±0.203408 within one grid bin (1.23e-2) of ±Δ;
-in-gap weight 1.4370e-2 below twice the computed Jackson leakage
-(2.8988e-2); Δ→0 reconstruction at L = 14 matches kpm-tightbinding's
-`exact_dos_L14.csv` with L1 = 0.1798 < 0.35. R5/R6 (GPU, disorder)
-remain open. CTest 5/5, zero warnings.
+[DESIGN.md](DESIGN.md) documents the Hamiltonian, Nambu conventions, stochastic-noise bounds, exact references, and complete s-wave and d-wave measurements.
