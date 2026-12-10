@@ -1,6 +1,6 @@
 // Scaffold acceptance test: the parameter defaults and the empty CSR state.
 // Every entry point is live code now, gated in test_r1.cpp through
-// test_r4.cpp (d-wave pairing is the R4 rung, gated in test_r4.cpp).
+// test_r4.cpp (clean/d-wave pairing), with R6 disorder gates in test_r6.cpp.
 // Every check prints its measured value; any failure exits nonzero.
 
 #include "bdg/bdg.hpp"
@@ -28,7 +28,7 @@ int main() {
                 bp.mu, bp.delta);
   check(bp.L == 8 && bp.t == 1.0 && bp.mu == 0.0 && bp.delta == 0.1 &&
             bp.pairing == bdg::Pairing::SWave &&
-            bp.boundary == bdg::Boundary::Open,
+            bp.boundary == bdg::Boundary::Open && bp.mu_offset.empty(),
         "BdgParams defaults", buf);
 
   const bdg::KpmParams kp;

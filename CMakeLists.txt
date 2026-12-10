@@ -11,8 +11,8 @@ endif()
 
 enable_testing()
 
-# Eigen backs the R1 exact-diagonalization oracle only (DESIGN.md §2). A
-# CUDA target exists only if the R5 GPU decision is made (DESIGN.md §3).
+# Eigen backs the exact-diagonalization oracles (R1 and R6). A CUDA target
+# exists only if the R5 GPU decision is made (DESIGN.md §3).
 find_package(Eigen3 REQUIRED NO_MODULE)
 
 add_library(bdg INTERFACE)
@@ -61,6 +61,13 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../kpm-tightbinding/data)
     KPM_TB_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../kpm-tightbinding/data")
 endif()
 add_test(NAME r4 COMMAND test_r4)
+
+add_executable(test_r6 tests/test_r6.cpp)
+target_link_libraries(test_r6 PRIVATE bdg)
+target_compile_options(test_r6 PRIVATE -Wall -Wextra)
+target_compile_definitions(test_r6 PRIVATE
+  BDG_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+add_test(NAME r6 COMMAND test_r6)
 
 # The R3 figure generator (DESIGN.md section 3: the figure is the
 # deliverable). Not a test; writes data/dos_swave_L128.csv.
