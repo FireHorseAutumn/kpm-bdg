@@ -3,6 +3,8 @@
 #include <Eigen/Dense>
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <numbers>
@@ -32,6 +34,9 @@ enum class Boundary { Open, Periodic };
 /// Mean-field BdG on the LxL square lattice: hopping t, chemical
 /// potential mu, imposed pairing delta. Nambu doubling makes the
 /// Hamiltonian 2L^2 x 2L^2 with a particle-hole-symmetric spectrum.
+/// mu_offset optionally adds one static on-site chemical-potential offset
+/// per site; empty means the uniform-mu R1-R4 Hamiltonian, otherwise its
+/// size must be L^2. Site i has mu_i = mu + mu_offset[i].
 struct BdgParams {
   int L = 8;
   double t = 1.0;
@@ -39,11 +44,13 @@ struct BdgParams {
   double delta = 0.1;
   Pairing pairing = Pairing::SWave;
   Boundary boundary = Boundary::Open;
+  std::vector<double> mu_offset;
 };
 
 /// Stochastic KPM parameters. a = 0 means unset: the caller must supply
-/// a bound on spec(H_BdG) — sqrt((4t + |mu|)^2 + (2*delta)^2) covers
-/// s-wave; the d-wave Delta_k = 2*delta*(cos kx - cos ky) reaches
+/// a bound on spec(H_BdG): sqrt((4t + |mu|)^2 + (2*delta)^2) covers clean
+/// s-wave; with site offsets, add max|mu_offset| (W/2 for R6 box disorder)
+/// to |mu|. The d-wave Delta_k = 2*delta*(cos kx - cos ky) reaches
 /// |Delta_k| = 4*delta, so d-wave needs (4*delta)^2. R1's ED gate pins
 /// the value actually used.
 struct KpmParams {
@@ -53,6 +60,44 @@ struct KpmParams {
   double b = 0.0;
   std::uint64_t seed = 0x9E3779B9ULL;
 };
+
+/// R6: independent chemical-potential offsets eta_i uniform on
+/// [-width/2, width/2). width is the full box width W, so the variance is
+/// W^2/12. No realization is recentered to zero sample mean.
+struct DisorderParams {
+  double width = 0.0;
+  int n_realizations = 1;
+  std::uint64_t seed = 0xC2B2AE3D27D4EB4FULL;
+};
+
+/// Mean moments and DOS, plus the individual realization moments needed
+/// for unbiased sample-variance and convergence estimates.
+struct DisorderAverage {
+  std::vector<double> moments;
+  std::vector<std::vector<double>> realization_moments;
+  std::vector<std::pair<double, double>> dos;
+};
+
+/// R6: one reproducible box-disorder realization. Each draw maps the high
+/// 53 bits of mt19937_64 to [0,1) explicitly, then to the box. width = 0
+/// returns exact zeros without drawing from the engine.
+inline std::vector<double> box_mu_offsets(int L, double width,
+                                          std::uint64_t seed) {
+  if (L < 2)
+    throw std::invalid_argument("box_mu_offsets: L must be >= 2");
+  if (!std::isfinite(width) || width < 0.0)
+    throw std::invalid_argument("box_mu_offsets: width must be finite and >= 0");
+  std::vector<double> eta(static_cast<std::size_t>(L) * L, 0.0);
+  if (width == 0.0)
+    return eta;
+  std::mt19937_64 rng(seed);
+  constexpr double inv_two53 = 1.0 / 9007199254740992.0;
+  for (double& e : eta) {
+    const double u = static_cast<double>(rng() >> 11) * inv_two53;
+    e = width * (u - 0.5);
+  }
+  return eta;
+}
 
 /// R1: build the Nambu-doubled BdG Hamiltonian as CSR. Basis: particle
 /// indices 0..N-1 then hole indices N..2N-1, sites row-major
@@ -66,6 +111,12 @@ inline CsrMatrix bdg_square_lattice(const BdgParams& p) {
     throw std::invalid_argument("bdg_square_lattice: L must be >= 2");
   const int L = p.L;
   const int N = L * L;
+  if (!p.mu_offset.empty() &&
+      p.mu_offset.size() != static_cast<std::size_t>(N))
+    throw std::invalid_argument("bdg_square_lattice: mu_offset size must be L^2");
+  for (double offset : p.mu_offset)
+    if (!std::isfinite(offset))
+      throw std::invalid_argument("bdg_square_lattice: mu_offset must be finite");
   // Per-row maps keep columns sorted and merge the duplicate edges
   // periodic boundaries create at L = 2.
   std::vector<std::map<int, double>> rows(2 * N);
@@ -74,8 +125,10 @@ inline CsrMatrix bdg_square_lattice(const BdgParams& p) {
   for (int i = 0; i < L; ++i) {
     for (int j = 0; j < L; ++j) {
       const int s = i * L + j;
-      add(s, s, -p.mu);          // h on-site
-      add(N + s, N + s, p.mu);   // -h^T on-site
+      const double mu_s =
+          p.mu_offset.empty() ? p.mu : p.mu + p.mu_offset[s];
+      add(s, s, -mu_s);          // h on-site
+      add(N + s, N + s, mu_s);   // -h^T on-site
       if (!dwave) {
         add(s, N + s, p.delta);    // Delta block
         add(N + s, s, p.delta);    // Delta† block
@@ -250,6 +303,56 @@ kpm_dos(const std::vector<double>& moments, const std::vector<double>& jackson,
     out.emplace_back(a * eps + b, rho_prime / a);
   }
   std::sort(out.begin(), out.end());
+  return out;
+}
+
+/// R6: average Chebyshev moments and the Jackson DOS over independent
+/// box-disorder realizations. Realization q uses disorder seed
+/// disorder.seed + q*Cd and KPM-vector seed kpm.seed + q*Ck modulo 2^64;
+/// q = 0 therefore retains the existing KPM seed. The input BdgParams must
+/// not already contain deterministic offsets. Averaging moments before
+/// reconstruction is identical to averaging the linear DOS functional.
+inline DisorderAverage disorder_averaged_dos(const BdgParams& p,
+                                             const KpmParams& kpm,
+                                             const DisorderParams& disorder,
+                                             int n_grid) {
+  if (!p.mu_offset.empty())
+    throw std::invalid_argument(
+        "disorder_averaged_dos: input mu_offset must be empty");
+  if (!std::isfinite(disorder.width) || disorder.width < 0.0)
+    throw std::invalid_argument(
+        "disorder_averaged_dos: width must be finite and >= 0");
+  if (disorder.n_realizations < 1)
+    throw std::invalid_argument(
+        "disorder_averaged_dos: n_realizations must be >= 1");
+  if (kpm.n_cheb < 1)
+    throw std::invalid_argument(
+        "disorder_averaged_dos: n_cheb must be >= 1");
+  if (n_grid < 2)
+    throw std::invalid_argument("disorder_averaged_dos: n_grid must be >= 2");
+
+  constexpr std::uint64_t Cd = 0x9E3779B97F4A7C15ULL;
+  constexpr std::uint64_t Ck = 0xD1B54A32D192ED03ULL;
+  DisorderAverage out;
+  out.moments.assign(static_cast<std::size_t>(kpm.n_cheb) + 1, 0.0);
+  out.realization_moments.reserve(disorder.n_realizations);
+  for (int r = 0; r < disorder.n_realizations; ++r) {
+    const auto q = static_cast<std::uint64_t>(r);
+    BdgParams pr = p;
+    pr.mu_offset = box_mu_offsets(p.L, disorder.width,
+                                  disorder.seed + q * Cd);
+    KpmParams kr = kpm;
+    kr.seed = kpm.seed + q * Ck;
+    auto sample = chebyshev_moments(bdg_square_lattice(pr), kr);
+    for (std::size_t n = 0; n < out.moments.size(); ++n)
+      out.moments[n] += sample[n];
+    out.realization_moments.push_back(std::move(sample));
+  }
+  const double scale = 1.0 / disorder.n_realizations;
+  for (double& m : out.moments)
+    m *= scale;
+  out.dos = kpm_dos(out.moments, jackson_kernel(kpm.n_cheb), kpm.a, kpm.b,
+                    n_grid);
   return out;
 }
 

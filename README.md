@@ -23,6 +23,14 @@ Bond-sign d-wave pairing changes the expected low-energy DOS from gapped to line
 
 The fitted slope is `0.225`, compared with the analytic lattice estimate `1/(8*pi*t*delta)=0.1989`. The slope is reported as diagnostic information; the exponent is the numerical check. The d-wave run also repeats the symmetry and zero-pairing references. All values and derivations are in [DESIGN.md](DESIGN.md).
 
+## Realization-averaged disorder
+
+The R6 rung adds static on-site chemical-potential offsets and averages the DOS over 32 independent box-disorder realizations. The full disorder width is `W=0.4`, with variance `W^2/12` and no per-realization recentering. Every disorder and KPM seed is fixed, and every realization's moments remain available for statistical checks.
+
+At `L=32`, `delta=0.2`, 2,000 moments, and four stochastic vectors per realization, disjoint-half moment and DOS checks pass their pinned `6`-sigma and mean-square `2` bounds. The DOS integrates to `0.99999843`. The resolution is `0.03314*delta`; shape diagnostics are reported without a gap-collapse or thermodynamic-limit claim.
+
+Independent controls recover the committed clean DOS exactly at zero disorder, match small-cluster exact diagonalization, and reproduce the nonzero-disorder atomic limit by Gauss-Legendre quadrature. The exact seed schedule and full measurements are in [DESIGN.md](DESIGN.md).
+
 ## Build and test
 
 Requires CMake 3.20+, a C++20 compiler, and Eigen3. No CUDA toolkit is needed.
@@ -33,6 +41,6 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-CTest has five targets. If a `kpm-tightbinding` checkout is beside this repository, the tests also read its committed `L=14` reference data. Standalone builds skip those cross-repository comparisons and run the self-contained checks.
+CTest has six targets. If a `kpm-tightbinding` checkout is beside this repository, the tests also read its committed `L=14` reference data. Standalone builds skip those cross-repository comparisons and run the self-contained checks.
 
-[DESIGN.md](DESIGN.md) documents the Hamiltonian, Nambu conventions, stochastic-noise bounds, exact references, and complete s-wave and d-wave measurements.
+[DESIGN.md](DESIGN.md) documents the Hamiltonian, Nambu conventions, stochastic-noise bounds, exact references, and complete clean and disordered measurements.
