@@ -48,7 +48,7 @@ struct BdgParams {
 };
 
 /// Stochastic KPM parameters. a = 0 means unset: the caller must supply
-/// a bound on spec(H_BdG) — sqrt((4t + |mu|)^2 + (2*delta)^2) covers clean
+/// a bound on spec(H_BdG): sqrt((4t + |mu|)^2 + (2*delta)^2) covers clean
 /// s-wave; with site offsets, add max|mu_offset| (W/2 for R6 box disorder)
 /// to |mu|. The d-wave Delta_k = 2*delta*(cos kx - cos ky) reaches
 /// |Delta_k| = 4*delta, so d-wave needs (4*delta)^2. R1's ED gate pins

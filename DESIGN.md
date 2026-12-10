@@ -1,7 +1,7 @@
 # DESIGN.md — kpm-bdg
 
 Design record for the Nambu/BdG extension of the KPM tight-binding core.
-Status: R4 done (2026-11-05); R6 done and verified (2026-12-09) —
+Status: R4 done (2026-11-05); R6 done and verified (2026-12-09).
 `bdg_square_lattice` (s-wave and the
 bond-sign d-wave), `exact_eigenvalues`, `chebyshev_moments`,
 `jackson_kernel`, and `kpm_dos` are implemented; the clean-BCS figure is
@@ -11,7 +11,7 @@ peaks at +-0.203408 vs delta = 0.2 within one bin 1.2318e-2, in-gap
 weight 1.4370e-2 vs 2x leakage 2.8988e-2, delta->0 L1 0.1798 vs 0.35;
 measured R4: fitted nodal exponent 1.0489 in [0.9, 1.1] over
 [3w, Delta_max/4] at L = 512, R1/R3 gates re-run at the d-wave delta
-all pass — pins and derivations in the test_r4.cpp header). R5 is deferred;
+all pass; pins and derivations are in the test_r4.cpp header). R5 is deferred;
 R6's measured host cost does not justify opening it. R6 passed every pinned
 gate and the final suite passed 6/6 with zero warnings.
 One R3 pinning error, recorded in test_r3.cpp: the R2 moment-linf
@@ -156,7 +156,7 @@ adjusted after a run.
   correctness discipline; benchmarks keep raw per-rep timings plus
   device/clock/driver/seed/toolchain metadata. No CUDA target exists
   before this decision.
-- **R6 — disorder, done and verified.** On-site random mu,
+- **R6: disorder, done and verified.** On-site random mu,
   realization-averaged DOS. Minimum gate: disorder -> 0 recovers the R3
   clean result (measured: exact CSV identity). The small-rung protocol below
   was pre-committed on 2026-12-09 before its implementation was executed;
@@ -404,4 +404,4 @@ are clean systems plus R6's atomic nonzero-disorder control. R6 verifies
 one finite-L, finite-W, 32-realization DOS at the stated Jackson resolution;
 it does not establish a disorder scaling law or a thermodynamic-limit gap
 claim. The verified output of R3 remains a literature-recognizable clean-BCS
-DOS figure with stated resolution — that and nothing more.
+DOS figure with stated resolution. That and nothing more.
